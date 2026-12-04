@@ -15,8 +15,7 @@ model_with_tools = model.bind_tools(tools)
 
 
 def agent_node(state: AgentState) -> dict:
-    messages = state["messages"]
-    response = model_with_tools.invoke(messages)
+    response = model_with_tools.invoke(state["messages"])
     return {
         "messages": [response],
         "agent_steps": state.get("agent_steps", 0) + 1,

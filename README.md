@@ -1,14 +1,13 @@
 # Atlas
 
-Atlas is a terminal-based AI agent built with LangGraph. It can answer questions, call tools, search the live web, and resume conversations after the application restarts. The project also includes small labs that show how the agent evolved from a basic loop into a graph-based tool-using agent.
+Atlas is an AI agent built with LangGraph. It can answer questions, call tools, search the live web, and resume conversations after the application restarts. Use its chat interface or the terminal. The project also includes small labs that show how the agent evolved from a basic loop into a graph-based tool-using agent.
 
 ## What it can do
 
 - **Use tools across multiple steps.** The agent can combine tool calls with model responses and stops after a budget of 10 model steps.
 - **Search the live web.** The Tavily-backed search tool returns up to five results with titles, URLs, and excerpts. Set `TAVILY_API_KEY` to use an authenticated Tavily account; when it is unset, the tool uses Tavily's rate-limited keyless mode.
 - **Perform calculations.** Addition, subtraction, multiplication, and division are available as tools. Division by zero is rejected.
-- **Persist conversations.** A PostgreSQL checkpointer stores graph state by conversation ID, so a conversation can be resumed in a later run.
-- **Save user preferences.** Preferences entered with `:remember` are stored in PostgreSQL and supplied to the agent when relevant. Use `:preferences` to list them.
+- **Persist conversations.** The chat sidebar lists saved conversations by most recent activity. Open one to load its transcript and continue the same thread.
 - **Retry transient model errors.** The graph retries model calls for connection errors, timeouts, and server errors, with a bounded exponential delay.
 
 The project also has sample tools for a random number, age validation, and simulated unreliable services. These are useful for exploring tool calling, validation, and retry behavior.
@@ -35,34 +34,31 @@ Create a `.env` file in the project root. You can start with `.env.example`, the
 ```dotenv
 COHERE_API_KEY=your-cohere-api-key
 DATABASE_URL=postgresql://USER:PASSWORD@HOST:5432/DATABASE?sslmode=require
-ATLAS_USER_ID=default
 # Optional. If omitted, Tavily's rate-limited keyless mode is used.
 TAVILY_API_KEY=your-tavily-api-key
 ```
 
-`COHERE_API_KEY` is read by the model client. The current model and Cohere-compatible endpoint are configured in `backend/app/llm/client.py`.
+Use a direct managed PostgreSQL connection or a session pooler for `DATABASE_URL`. Atlas uses session locks while setting up checkpoint tables and while generating a response for a thread. The current model and Cohere-compatible endpoint are configured in `backend/app/llm/client.py`.
+
+Atlas reuses database connections within each running process and checks checkpoint migrations when the pool first opens.
 
 ## Run Atlas
 
 From the project root:
 
 ```bash
-cd backend
-python -m app.main
+python -m streamlit run backend/streamlit_app.py --server.address 127.0.0.1
 ```
 
-On first startup, Atlas initializes the PostgreSQL checkpoint and store tables. Enter a conversation ID to resume an existing conversation, or leave it blank to start a new one. Atlas prints the new ID; save it to resume that conversation later. Each `:new` command starts a separate conversation.
+Click **New chat** to start a thread. Atlas creates its ID automatically and uses the first message as the sidebar title. Click a saved chat to load its latest transcript. The chat list is shared by anyone using this Atlas database, so run this version as a local single-user app.
 
-Available commands:
+To use the terminal interface, run `python -m app.main` from `backend/`. Pick a chat by number or use `:new`, `:chats`, and `:quit`.
 
-| Command | Action |
-| --- | --- |
-| `:remember <preference>` | Save a preference for the configured user |
-| `:preferences` | List saved preferences |
-| `:new` | Start a new conversation |
-| `:quit` or `quit` | Exit Atlas |
+## How chat history works
 
-Set `ATLAS_USER_ID` in `.env` to use a distinct preference namespace. The conversation ID selects the saved conversation; the user ID selects the saved preferences.
+LangGraph's PostgreSQL checkpointer saves a thread's graph state, including its messages, as the agent runs. When you send a follow-up, Atlas sends just the new message and the selected thread ID. LangGraph restores the saved state and adds the new message. The sidebar uses titles and timestamps from the latest checkpoints and reads the full transcript when you open a chat.
+
+A LangGraph store is a separate way to keep data available across threads, such as user preferences. Atlas currently uses checkpoints for conversation memory.
 
 ## Project layout
 
@@ -72,7 +68,9 @@ backend/
     agent/       LangGraph state, nodes, routing, and retries
     llm/         Chat model configuration
     tools/       Calculator, sample tools, and web search
-    main.py      Terminal interface and PostgreSQL setup
+    conversations.py  Conversation catalog and PostgreSQL checkpoints
+    main.py      Terminal interface
+  streamlit_app.py    Browser chat interface
   tests/         Tests for agent limits, retries, and web search
 labs/            Earlier agent and tool-calling experiments
 ```
